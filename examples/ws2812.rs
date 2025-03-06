@@ -1,21 +1,25 @@
-//! # WS2812 RGB LED Example
+//! # Pimoroni Plasma 2350 WS2812 RGB LED Example
 //!
-//! The example assumes you connected the data input to pin GP15 of the Pimoroni Plasma 2350.
+//! Derived from the [ppimoroni_plasma_2040_ws2812_led.rs](https://github.com/rp-rs/rp-hal-boards/blob/main/boards/pimoroni-plasma-2040/examples/pimoroni_plasma_2040_ws2812_led.rs) example for the Pimoroni Plasma 2040.
 
 #![no_std]
 #![no_main]
 
-use defmt_rtt as _;
-use libm;
+// Ensure we halt the program on panic (if we don't mention this crate it won't
+// be linked)
 use panic_halt as _;
 use rp235x_hal::{self as hal, block::ImageDef, entry, pio::PIOExt, Clock};
+
+// Import useful traits to handle the ws2812 LEDs:
 use smart_leds::{brightness, SmartLedsWrite, RGB8};
-use ws2812_pio::rp235x::Ws2812;
 
 /// Tell the Boot ROM about our application
 #[link_section = ".start_block"]
 #[used]
 pub static IMAGE_DEF: ImageDef = hal::block::ImageDef::secure_exe();
+
+// Import the actual crate to handle the Ws2812 protocol:
+use ws2812_pio::Ws2812;
 
 // Using BTF-Lighting 8x8 WS2812B Matrix
 // https://www.btf-lighting.com/collections/led-matrix-display/products/ws2812b-rgb-led-pixel-panel-light-62-leds-ws2812b-eco-64-leds-256-leds-8x8-16x16-8x32-digital-screen-individually-addressable-5v
@@ -25,9 +29,16 @@ const XTAL_FREQ_HZ: u32 = 12_000_000u32;
 
 #[entry]
 fn main() -> ! {
+    // Grab our singleton objects
     let mut pac = hal::pac::Peripherals::take().unwrap();
     let core = cortex_m::Peripherals::take().unwrap();
+
+    // Set up the watchdog driver - needed by the clock setup code
     let mut watchdog = hal::Watchdog::new(pac.WATCHDOG);
+
+    // Configure the clocks
+    //
+    // The default is to generate a 125 MHz system clock
     let clocks = hal::clocks::init_clocks_and_plls(
         XTAL_FREQ_HZ,
         pac.XOSC,
@@ -40,8 +51,10 @@ fn main() -> ! {
     .ok()
     .unwrap();
 
+    // The single-cycle I/O block controls our GPIO pins
     let sio = hal::Sio::new(pac.SIO);
 
+    // Set the pins up according to their function on this particular board
     let pins = hal::gpio::Pins::new(
         pac.IO_BANK0,
         pac.PADS_BANK0,
@@ -49,17 +62,21 @@ fn main() -> ! {
         &mut pac.RESETS,
     );
 
+    // Setup a delay for the LED blink signals:
     let mut frame_delay =
         cortex_m::delay::Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
+
     let sin = libm::sinf;
 
+    // Create a count down timer for the Ws2812 instance:
     let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
 
+    // Split the PIO state machine 0 into individual objects, so that
+    // Ws2812 can use it:
     let (mut pio, sm0, _, _, _) = pac.PIO0.split(&mut pac.RESETS);
 
+    // Instantiate a Ws2812 LED strip:
     let mut ws = Ws2812::new(
-        // Use pin 15 on the Pimoroni Plasma 2350 board
-        // for the LED data output:
         pins.gpio15.into_function(),
         &mut pio,
         sm0,
@@ -70,11 +87,18 @@ fn main() -> ! {
     let mut leds: [RGB8; STRIP_LEN] = [(0, 0, 0).into(); STRIP_LEN];
     let mut t = 0.0;
 
-    let strip_brightness = 64u8;
+    // Bring down the overall brightness of the strip to not blow
+    // the USB power supply: every LED draws ~60mA, RGB means 3 LEDs per
+    // ws2812 LED, for 3 LEDs that would be: 3 * 3 * 60mA, which is
+    // already 540mA for just 3 white LEDs!
+    let strip_brightness = 64u8; // Limit brightness to 64/256
+
+    // Slow down timer by this factor (0.1 will result in 10 seconds):
     let animation_speed = 0.1;
 
     loop {
         for (i, led) in leds.iter_mut().enumerate() {
+            // An offset to give 3 consecutive LEDs a different color:
             let hue_offs = match i % 3 {
                 1 => 0.25,
                 2 => 0.5,
@@ -82,6 +106,7 @@ fn main() -> ! {
             };
 
             let sin_11 = sin((t + hue_offs) * 2.0 * core::f32::consts::PI);
+            // Bring -1..1 sine range to 0..1 range:
             let sin_01 = (sin_11 + 1.0) * 0.5;
 
             let hue = 360.0 * sin_01;
@@ -92,11 +117,16 @@ fn main() -> ! {
             *led = rgb.into();
         }
 
+        // Here the magic happens and the `leds` buffer is written to the
+        // ws2812 LEDs:
         ws.write(brightness(leds.iter().copied(), strip_brightness))
             .unwrap();
 
-        frame_delay.delay_ms(16);
+        // Wait a bit until calculating the next frame:
+        frame_delay.delay_ms(16); // ~60 FPS
 
+        // Increase the time counter variable and make sure it
+        // stays inbetween 0.0 to 1.0 range:
         t += (16.0 / 1000.0) * animation_speed;
         while t > 1.0 {
             t -= 1.0;

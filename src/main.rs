@@ -1,6 +1,5 @@
 #![no_std]
 #![no_main]
-
 use embedded_hal::delay::DelayNs;
 use embedded_hal::pwm::SetDutyCycle;
 use hal::block::ImageDef;
