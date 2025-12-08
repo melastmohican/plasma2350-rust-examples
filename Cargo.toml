@@ -7,7 +7,7 @@ edition = "2021"
 cortex-m = "0.7.7"
 
 embedded-hal = "1.0.0"
-rp235x-hal = { version = "0.2.0", features = [
+rp235x-hal = { version = "0.3.0", features = [
   "binary-info",
   "critical-section-impl",
   "rt",
@@ -21,4 +21,4 @@ libm = "0.2.11"
 smart-leds = "0.3.0"
 ws2812-pio = { git = "https://github.com/melastmohican/ws2812-pio-rs.git" , features = ["rp235x"], default-features = false  }
 #ws2812-pio = { path = "../rp-rs/ws2812-pio-rs" , features = ["rp235x"], default-features = false  }
-
+#ws2812-pio = { path = "../ws2812-pio-rs" , features = ["rp235x"], default-features = false  }
